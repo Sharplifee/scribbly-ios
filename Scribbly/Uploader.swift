@@ -47,6 +47,7 @@ final class Uploader: NSObject, ObservableObject {
     var backgroundCompletionHandler: (() -> Void)?
 
     private let fm = FileManager.default
+    nonisolated(unsafe) private static var lastStep: Double = -1
 
     /// Guards `draining`, `rerunRequested` and `waiters`. Drains are kicked off
     /// from several Tasks at once (Finish, foreground, Retry, Watch); only one
@@ -415,10 +416,16 @@ final class Uploader: NSObject, ObservableObject {
                     // saves it — any length, and it finishes even if the app is closed
                     // the instant the bytes land. No client-side splitting or parts.
                     DispatchQueue.main.async { self.stage = "Uploading…"; self.uploadFraction = 0 }
+                    Self.lastStep = -1
                     let result = try await AudioUpload.ingestWhole(
                         fileURL: audio, title: job.title, mime: job.mime, location: job.location,
                         appendTo: job.appendTo, kind: job.kind ?? "Recording", uploadID: job.id,
                         onProgress: { frac in
+                            // Publish whole-percent steps only, so screens watching
+                            // the uploader redraw ~100 times per file, not per packet.
+                            let step = (frac * 100).rounded(.down)
+                            guard step != Self.lastStep || frac >= 1 else { return }
+                            Self.lastStep = step
                             DispatchQueue.main.async {
                                 // The bar shows real bytes on the wire (with the %);
                                 // `progress` keeps its old 5…90% meaning for callers.

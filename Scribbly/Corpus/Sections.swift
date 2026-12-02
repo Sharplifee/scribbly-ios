@@ -460,6 +460,9 @@ struct IngestSection: View {
     @State private var batchChips: [(label: String, done: Int, total: Int)] = []
     @State private var showWalkAway = true
     @State private var text = ""
+    /// What the paste field holds (links by kind), worked out only when the text
+    /// changes — not on every redraw while an upload ticks.
+    @State private var det: [String] = []
     @State private var status: String?
     @State private var showPicker = false
     @ObservedObject private var files = FileIngestModel.shared
@@ -480,7 +483,6 @@ struct IngestSection: View {
                 // ── ONE open tile. Paste anything — a channel grabs every video, one
                 // link or twenty queue together; Return does exactly what Fetch does.
                 // Upload lives inside the tile as a button, not a second box.
-                let det = detect(text)
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Paste anything").monoLabel(9.5)
                     // Return = Go (same as Fetch) and the keyboard goes away; pasted blocks keep their lines.
@@ -501,6 +503,7 @@ struct IngestSection: View {
                         // Fetch — whether the link was typed or pasted. Pasted blocks
                         // keep their own line breaks.
                         .onChange(of: text) { new in
+                            det = detect(new)
                             let old = lastText
                             lastText = new
                             if let stripped = Self.returnKeyStripped(old: old, new: new) {
@@ -836,8 +839,9 @@ struct IngestSection: View {
 
     /// Pull every URL out of whatever was pasted — newlines, spaces, commas,
     /// surrounding prose, it doesn't matter.
+    private static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
     private func extractURLs(_ raw: String) -> [String] {
-        let det = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        let det = Self.linkDetector
         let ns = raw as NSString
         var out: [String] = []
         det?.enumerateMatches(in: raw, range: NSRange(location: 0, length: ns.length)) { m, _, _ in
