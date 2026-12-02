@@ -1,5 +1,6 @@
 import Foundation
 import ObjectiveC
+import AVFoundation
 
 /// The transport for every recording and audio file Scribbly sends: one file
 /// streamed whole to the box, which transcribes, summarizes and saves it.
@@ -45,6 +46,24 @@ enum AudioUpload {
         }
     }
 
+    /// Raw recording → AAC .m4a (about a tenth the size). nil if it can't be
+    /// converted, in which case the original is sent as-is.
+    static func compressForUpload(_ src: URL, key: String) async -> URL? {
+        let safe = key.replacingOccurrences(of: "/", with: "_")
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("upload-\(safe).m4a")
+        try? FileManager.default.removeItem(at: out)
+        let asset = AVURLAsset(url: src)
+        guard let ex = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else { return nil }
+        ex.outputURL = out
+        ex.outputFileType = .m4a
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in ex.exportAsynchronously { c.resume() } }
+        guard ex.status == .completed,
+              let size = (try? out.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > 1000 else {
+            try? FileManager.default.removeItem(at: out); return nil
+        }
+        return out
+    }
+
     // MARK: - One-shot server pipeline
 
     /// Streams one audio file to the box, which transcribes + summarizes + saves
@@ -54,6 +73,15 @@ enum AudioUpload {
     static func ingestWhole(fileURL: URL, title: String?, mime: String = "audio/m4a", location: String? = nil,
                             appendTo: String? = nil, kind: String? = nil, uploadID: String? = nil,
                             onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Result {
+        // Recordings are kept as raw audio on the phone (crash-safe), which is
+        // ~10x bigger than needed. Send a compressed copy instead.
+        var fileURL = fileURL, mime = mime
+        var compressed: URL?
+        if ["caf", "wav", "aif", "aiff"].contains(fileURL.pathExtension.lowercased()),
+           let small = await compressForUpload(fileURL, key: uploadID ?? UUID().uuidString) {
+            compressed = small; fileURL = small; mime = "audio/m4a"
+        }
+        defer { if let compressed { try? FileManager.default.removeItem(at: compressed) } }
         var req = URLRequest(url: URL(string: CorpusAPI.voiceIngestURL)!)
         req.httpMethod = "POST"
         req.setValue(mime, forHTTPHeaderField: "Content-Type")
@@ -128,14 +156,20 @@ final class BackgroundUploads: NSObject, URLSessionDataDelegate, @unchecked Send
     }()
 
     func upload(_ req: URLRequest, file: URL, onProgress: (@Sendable (Double) -> Void)?) async throws -> (Data, URLResponse) {
-        try await withCheckedThrowingContinuation { cont in
-            let task = session.uploadTask(with: req, fromFile: file)
+        // If this recording is already on its way (a transfer iOS kept going while
+        // the app was closed), follow that one instead of sending it a second time.
+        let id = req.value(forHTTPHeaderField: "x-upload-id")
+        let running = await session.allTasks.first {
+            id != nil && $0.state == .running && $0.originalRequest?.value(forHTTPHeaderField: "x-upload-id") == id
+        }
+        return try await withCheckedThrowingContinuation { cont in
+            let task = running ?? session.uploadTask(with: req, fromFile: file)
             lock.lock()
             waiting[task.taskIdentifier] = cont
-            bodies[task.taskIdentifier] = Data()
+            if running == nil { bodies[task.taskIdentifier] = Data() }
             if let onProgress { progress[task.taskIdentifier] = onProgress }
             lock.unlock()
-            task.resume()
+            if running == nil { task.resume() }
         }
     }
 
