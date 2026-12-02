@@ -52,7 +52,7 @@ enum AudioUpload {
     /// Returns the saved entry. Progress reflects real bytes on the wire; once
     /// the upload completes the work continues on the server even if the app dies.
     static func ingestWhole(fileURL: URL, title: String?, mime: String = "audio/m4a", location: String? = nil,
-                            appendTo: String? = nil, kind: String? = nil,
+                            appendTo: String? = nil, kind: String? = nil, uploadID: String? = nil,
                             onProgress: (@Sendable (Double) -> Void)? = nil) async throws -> Result {
         var req = URLRequest(url: URL(string: CorpusAPI.voiceIngestURL)!)
         req.httpMethod = "POST"
@@ -76,28 +76,14 @@ enum AudioUpload {
             req.setValue(enc, forHTTPHeaderField: "x-source-kind")
         }
         if let t = AuthTokens.access { req.setValue(t, forHTTPHeaderField: "x-auth") }
+        // Same id on every resend, so the server never makes two entries from one recording.
+        if let uploadID { req.setValue(uploadID, forHTTPHeaderField: "x-upload-id") }
         if let a = appendTo, let enc = a.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
             req.setValue(enc, forHTTPHeaderField: "x-append-to")
         }
-        // The server transcribes before answering, so a long recording legitimately
-        // holds the response open for minutes — no per-request idle cap here.
-        let cfg = URLSessionConfiguration.default
-        cfg.timeoutIntervalForRequest = 0
-        cfg.timeoutIntervalForResource = 3600
-        cfg.waitsForConnectivity = true
-        let session = URLSession(configuration: cfg)
-
-        let (data, resp) = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<(Data, URLResponse), Error>) in
-            let task = session.uploadTask(with: req, fromFile: fileURL) { d, r, e in
-                if let e { cont.resume(throwing: e) }
-                else { cont.resume(returning: (d ?? Data(), r ?? URLResponse())) }
-            }
-            if let onProgress {
-                let obs = task.progress.observe(\.fractionCompleted) { pr, _ in onProgress(pr.fractionCompleted) }
-                objc_setAssociatedObject(task, "scribblyIngestObs", obs, .OBJC_ASSOCIATION_RETAIN)
-            }
-            task.resume()
-        }
+        // A background session: iOS keeps sending the file after the app is
+        // switched away from or locked, instead of dropping it after ~30 seconds.
+        let (data, resp) = try await BackgroundUploads.shared.upload(req, file: fileURL, onProgress: onProgress)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
         let body = String(data: data, encoding: .utf8) ?? ""
         guard (200..<300).contains(code) else { throw Failure.server(code, body) }
@@ -116,5 +102,72 @@ enum AudioUpload {
             return Result(entryID: id, title: title ?? "Recording")
         }
         throw Failure.server(code, (obj?["error"] as? String) ?? body)
+    }
+}
+
+/// Uploads that survive the app leaving the screen. iOS runs them in its own
+/// process; results come back through the delegate (and relaunch the app when
+/// it was closed, via handleEventsForBackgroundURLSession).
+final class BackgroundUploads: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    static let shared = BackgroundUploads()
+    static let identifier = "com.connor.scribbly.uploads"
+
+    private let lock = NSLock()
+    private var bodies: [Int: Data] = [:]
+    private var waiting: [Int: CheckedContinuation<(Data, URLResponse), Error>] = [:]
+    private var progress: [Int: @Sendable (Double) -> Void] = [:]
+    /// Set by the app delegate when iOS wakes us for finished uploads.
+    var finishedEventsHandler: (() -> Void)?
+
+    lazy var session: URLSession = {
+        let cfg = URLSessionConfiguration.background(withIdentifier: Self.identifier)
+        cfg.isDiscretionary = false
+        cfg.sessionSendsLaunchEvents = true
+        cfg.timeoutIntervalForResource = 6 * 3600
+        return URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+    }()
+
+    func upload(_ req: URLRequest, file: URL, onProgress: (@Sendable (Double) -> Void)?) async throws -> (Data, URLResponse) {
+        try await withCheckedThrowingContinuation { cont in
+            let task = session.uploadTask(with: req, fromFile: file)
+            lock.lock()
+            waiting[task.taskIdentifier] = cont
+            bodies[task.taskIdentifier] = Data()
+            if let onProgress { progress[task.taskIdentifier] = onProgress }
+            lock.unlock()
+            task.resume()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard totalBytesExpectedToSend > 0 else { return }
+        lock.lock(); let cb = progress[task.taskIdentifier]; lock.unlock()
+        cb?(Double(totalBytesSent) / Double(totalBytesExpectedToSend))
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        lock.lock(); bodies[dataTask.taskIdentifier, default: Data()].append(data); lock.unlock()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        lock.lock()
+        let cont = waiting.removeValue(forKey: task.taskIdentifier)
+        let body = bodies.removeValue(forKey: task.taskIdentifier) ?? Data()
+        progress.removeValue(forKey: task.taskIdentifier)
+        lock.unlock()
+        // No waiter means the app was closed mid-upload; the recording is still
+        // queued on the phone and its resend is matched by upload id on the server.
+        guard let cont else { return }
+        if let error { cont.resume(throwing: error) }
+        else { cont.resume(returning: (body, task.response ?? URLResponse())) }
+    }
+
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        DispatchQueue.main.async {
+            let h = self.finishedEventsHandler
+            self.finishedEventsHandler = nil
+            h?()
+        }
     }
 }

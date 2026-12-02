@@ -55,7 +55,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ app: UIApplication,
                      handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
-        Uploader.shared.backgroundCompletionHandler = completionHandler
+        if identifier == BackgroundUploads.identifier {
+            BackgroundUploads.shared.finishedEventsHandler = completionHandler
+            _ = BackgroundUploads.shared.session   // reconnect so pending events are delivered
+        } else {
+            Uploader.shared.backgroundCompletionHandler = completionHandler
+        }
     }
 }
 

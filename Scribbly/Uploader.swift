@@ -417,7 +417,7 @@ final class Uploader: NSObject, ObservableObject {
                     DispatchQueue.main.async { self.stage = "Uploading…"; self.uploadFraction = 0 }
                     let result = try await AudioUpload.ingestWhole(
                         fileURL: audio, title: job.title, mime: job.mime, location: job.location,
-                        appendTo: job.appendTo, kind: job.kind ?? "Recording",
+                        appendTo: job.appendTo, kind: job.kind ?? "Recording", uploadID: job.id,
                         onProgress: { frac in
                             DispatchQueue.main.async {
                                 // The bar shows real bytes on the wire (with the %);
