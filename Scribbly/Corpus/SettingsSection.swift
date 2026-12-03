@@ -130,8 +130,8 @@ struct SettingsSection: View {
                 header("ABOUT")
                 card {
                     plainRow("Version", version)
-                    Link(destination: URL(string: "https://getscribbly.vercel.app/privacy")!) { navRow("Privacy policy") }
-                    Link(destination: URL(string: "https://getscribbly.vercel.app/support")!) { navRow("Support") }
+                    Link(destination: URL(string: "https://scribbly.207-148-6-194.sslip.io/privacy")!) { navRow("Privacy policy") }
+                    Link(destination: URL(string: "https://scribbly.207-148-6-194.sslip.io/support")!) { navRow("Support") }
                 }
             }
             .padding(16)

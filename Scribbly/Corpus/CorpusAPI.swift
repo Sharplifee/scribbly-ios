@@ -15,7 +15,7 @@ enum CorpusAPI {
 
     static let supabaseURL = "https://lbvaosyfikkpvcwksiph.supabase.co"
     static let restBase = "\(supabaseURL)/rest/v1"
-    static let appBase  = "https://getscribbly.vercel.app"
+    static let appBase  = "https://scribbly.207-148-6-194.sslip.io"
     /// Phone-off voice pipeline: the box at sharp-cloud-01 accepts one raw-audio
     /// POST, transcribes with Groq Whisper (auto-chunking any length), summarizes
     /// and saves — the connection has no size or time limit. The phone's only job
