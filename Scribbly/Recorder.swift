@@ -95,6 +95,9 @@ final class Recorder: NSObject, ObservableObject {
         try session.setCategory(.playAndRecord,
                                 mode: .spokenAudio,
                                 options: [.mixWithOthers, .allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker])
+        // iOS mutes haptics and system sounds while the mic is live; the
+        // start/stop cues need them.
+        try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
         try session.setActive(true, options: [])
     }
 
@@ -135,6 +138,7 @@ final class Recorder: NSObject, ObservableObject {
                 self.silenceHealAttempts = 0
                 try self.beginSegment()
                 self.state = .recording
+                RecordCue.play(start: true)
                 self.startTimer()
             } catch {
                 self.closeSegment()
@@ -187,6 +191,7 @@ final class Recorder: NSObject, ObservableObject {
         state = .finishing
         stopTimer()
         closeSegment()
+        RecordCue.play(start: false)
         let total = max(activeTime, accumulated)
         let segs = segments
         // Back-to-back takes: the recorder is free the instant this take's
@@ -651,5 +656,22 @@ extension Recorder: AVAudioRecorderDelegate {
         closeSegment()
         try? configureSession()
         try? beginSegment()
+    }
+}
+
+import AudioToolbox
+
+/// A split-second tone plus a tap when a recording starts, and again when it ends.
+enum RecordCue {
+    static func play(start: Bool) {
+        DispatchQueue.main.async {
+            // iOS's own record-begin / record-end tones.
+            AudioServicesPlaySystemSound(start ? 1113 : 1114)
+            if start {
+                let g = UIImpactFeedbackGenerator(style: .medium); g.prepare(); g.impactOccurred()
+            } else {
+                let g = UINotificationFeedbackGenerator(); g.prepare(); g.notificationOccurred(.success)
+            }
+        }
     }
 }

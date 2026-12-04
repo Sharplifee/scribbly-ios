@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import WatchConnectivity
+import WatchKit
 
 /// Records on the watch itself and uploads the finished file STRAIGHT to Sharp's
 /// Cloud Computer (background URLSession — over the phone's connection, Wi-Fi or
@@ -104,6 +105,7 @@ final class WatchRecorder: NSObject, ObservableObject, WCSessionDelegate, URLSes
             guard r.record() else { status = "Could not start recording. Tap again."; return }
             recorder = r; fileURL = url; startedAt = Date()
             isRecording = true; elapsed = 0; status = ""
+            WKInterfaceDevice.current().play(.start)   // tone + tap: recording began
             timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
                 guard let self, let s = self.startedAt else { return }
                 self.elapsed = max(self.elapsed, Date().timeIntervalSince(s))
@@ -114,6 +116,7 @@ final class WatchRecorder: NSObject, ObservableObject, WCSessionDelegate, URLSes
     func finish() {
         timer?.invalidate(); timer = nil
         recorder?.stop(); recorder = nil
+        if isRecording { WKInterfaceDevice.current().play(.stop) }   // tone + tap: recording ended
         isRecording = false
         try? AVAudioSession.sharedInstance().setActive(false)
         guard let url = fileURL else { return }
