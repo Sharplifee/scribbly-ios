@@ -2,6 +2,11 @@ name: iOS build and TestFlight
 
 on:
   workflow_dispatch:
+    inputs:
+      upload:
+        description: Upload the build to TestFlight (off = compile check only)
+        type: boolean
+        default: true
   push:
     branches: [main]
 
@@ -173,6 +178,7 @@ jobs:
           retention-days: 90
 
       - name: Upload to TestFlight
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.upload }}
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}

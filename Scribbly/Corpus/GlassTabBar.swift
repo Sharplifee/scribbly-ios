@@ -53,10 +53,11 @@ struct GlassTabBar: View {
                     .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 2)
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
-            tabsRow(withDisc: m == .tabs)
+            // The record button stays put while something uploads — a new take can start any time.
+            tabsRow(withDisc: m != .recorder)
                 .padding(.horizontal, 6).padding(.vertical, 6)
                 .overlay(alignment: .center) {
-                    if m == .tabs { centreDisc(m).transition(.scale(scale: 0.6).combined(with: .opacity)) }
+                    if m != .recorder { centreDisc(m).transition(.scale(scale: 0.6).combined(with: .opacity)) }
                 }
         }
         .fixedSize(horizontal: false, vertical: true)

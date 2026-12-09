@@ -23,7 +23,14 @@ final class Recorder: NSObject, ObservableObject {
 
     enum State: Equatable { case idle, recording, paused, finishing }
 
-    @Published private(set) var state: State = .idle
+    @Published private(set) var state: State = .idle {
+        didSet {
+            // Hold the phone to your ear like a call: the screen turns off and
+            // ignores your cheek, so nothing gets tapped mid-recording.
+            let on = state == .recording || state == .paused
+            DispatchQueue.main.async { UIDevice.current.isProximityMonitoringEnabled = on }
+        }
+    }
     static let shared = Recorder()
     /// Where this recording started ("Riverside Country Club, Provo").
     @Published var place: String?

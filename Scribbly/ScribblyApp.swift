@@ -276,7 +276,7 @@ struct RecordBar: View {
         .animation(.easeOut(duration: 0.2), value: hasNotice)
         .onChange(of: armToken) { _ in
             guard chrome.currentTab == tab else { return }
-            if rec.state == .idle && !up.isUploading {
+            if rec.state == .idle {
                 chrome.savedTitle = nil
                 rec.place = nil
                 PlaceTagger.shared.tag { Recorder.shared.place = $0 }

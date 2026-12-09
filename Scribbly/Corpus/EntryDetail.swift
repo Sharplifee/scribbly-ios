@@ -102,6 +102,8 @@ struct EntryDetail: View {
                     }
                     // Send to + Copy + Share up top, so they never need a scroll.
                     quickActions(e)
+                    // Ask lives right here, in plain sight, not at the bottom of the page.
+                    AskBox(entry: e)
                     if hasTranscript(e) {
                         Picker("", selection: $tab) {
                             Text("Summary").tag(0)
@@ -151,7 +153,6 @@ struct EntryDetail: View {
                         .buttonStyle(.plain)
                     }
 
-                    AskBox(entry: e)
                     }
                 }
                 .padding(.horizontal, 18).padding(.bottom, 18).padding(.top, 4)
@@ -459,6 +460,19 @@ struct AskBox: View {
     @State private var asking = false
     @State private var saving = false
     @State private var savedNote: String?
+    @State private var copiedIndex: Int?
+
+    private func answerChip(_ label: String, _ icon: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 11, weight: .semibold))
+            Text(label).font(.geist(size: 12, weight: .semibold))
+        }
+        .foregroundColor(P.ink)
+        .padding(.horizontal, 10).frame(height: 28)
+        .background(Capsule().fill(P.surface))
+        .overlay(Capsule().stroke(P.edge))
+        .contentShape(Capsule())
+    }
 
     private var title: String {
         switch entry.type {
@@ -477,10 +491,24 @@ struct AskBox: View {
                     if turn.role == "user" { Spacer() }
                     Text(turn.text).font(.geist(size: 14))
                         .foregroundColor(turn.role == "user" ? .white : P.textSec)
+                        .textSelection(.enabled)
                         .padding(10)
                         .background(turn.role == "user" ? P.accent.opacity(0.25) : P.surface)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     if turn.role != "user" { Spacer() }
+                }
+                // Just the answer: copy it or send it anywhere.
+                if turn.role != "user" && !turn.text.hasPrefix("Error:") {
+                    HStack(spacing: 8) {
+                        Button {
+                            UIPasteboard.general.string = turn.text
+                            copiedIndex = i
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if copiedIndex == i { copiedIndex = nil } }
+                        } label: { answerChip(copiedIndex == i ? "Copied" : "Copy", copiedIndex == i ? "checkmark" : "doc.on.doc") }
+                        ShareLink(item: turn.text, subject: Text(entry.title)) { answerChip("Share", "square.and.arrow.up") }
+                        Spacer()
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             HStack {
