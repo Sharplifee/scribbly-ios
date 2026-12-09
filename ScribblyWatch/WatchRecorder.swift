@@ -26,6 +26,18 @@ final class WatchRecorder: NSObject, ObservableObject, WCSessionDelegate, URLSes
     @Published var elapsed: TimeInterval = 0
     @Published var status: String = ""
     @Published var pendingTransfers = 0
+    /// Recordings still on the watch (not yet confirmed by the server).
+    @Published var waiting = 0
+    @Published var sendingNow = false
+    /// A plain session for the "Send now" button: it goes immediately, instead
+    /// of whenever watchOS decides to run a background transfer.
+    private lazy var now: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 120
+        c.timeoutIntervalForResource = 1800
+        c.waitsForConnectivity = false
+        return URLSession(configuration: c)
+    }()
 
     private var recorder: AVAudioRecorder?
     private var timer: Timer?
@@ -43,6 +55,64 @@ final class WatchRecorder: NSObject, ObservableObject, WCSessionDelegate, URLSes
             WCSession.default.activate()
         }
         retryOutbox()
+        countWaiting()
+    }
+
+    private func outboxFiles() -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: outbox, includingPropertiesForKeys: [.creationDateKey])) ?? [])
+            .filter { $0.pathExtension.lowercased() == "m4a" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+    func countWaiting() {
+        let n = outboxFiles().count
+        DispatchQueue.main.async { self.waiting = n }
+    }
+
+    /// The "Send now" button: every recording still on the watch goes up right
+    /// now, one after another. Any slow background transfer for the same file is
+    /// cancelled first; the server matches upload ids, so nothing is saved twice.
+    func sendAllNow() {
+        guard !sendingNow else { return }
+        let files = outboxFiles()
+        guard !files.isEmpty else { status = "Everything's already sent."; return }
+        sendingNow = true
+        status = "Sending \(files.count)…"
+        uploads.getAllTasks { tasks in
+            tasks.forEach { $0.cancel() }
+            Task {
+                let fmt = DateFormatter(); fmt.dateFormat = "MMM d, h:mm a"
+                var sent = 0, failed = 0
+                for (i, file) in files.enumerated() {
+                    await MainActor.run { self.status = "Sending \(i + 1) of \(files.count)…" }
+                    let created = (try? file.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
+                    var req = URLRequest(url: Self.uploadURL)
+                    req.httpMethod = "POST"
+                    req.setValue("audio/mp4", forHTTPHeaderField: "Content-Type")
+                    let title = "Watch memo — \(fmt.string(from: created))"
+                    req.setValue(title.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "Watch%20memo", forHTTPHeaderField: "x-title")
+                    req.setValue("m4a", forHTTPHeaderField: "x-ext")
+                    req.setValue("watch-" + file.lastPathComponent, forHTTPHeaderField: "x-upload-id")
+                    do {
+                        let (_, resp) = try await self.now.upload(for: req, fromFile: file)
+                        if (200..<300).contains((resp as? HTTPURLResponse)?.statusCode ?? 0) {
+                            try? FileManager.default.removeItem(at: file); sent += 1
+                        } else { failed += 1 }
+                    } catch { failed += 1 }
+                }
+                // Anything the server couldn't take goes to the iPhone instead.
+                if failed > 0, WCSession.default.activationState == .activated {
+                    for file in self.outboxFiles() where !WCSession.default.outstandingFileTransfers.contains(where: { $0.file.fileURL.lastPathComponent == file.lastPathComponent }) {
+                        WCSession.default.transferFile(file, metadata: ["title": "Watch memo", "duration": 0.0])
+                    }
+                }
+                await MainActor.run {
+                    self.sendingNow = false
+                    self.countWaiting()
+                    self.pendingTransfers = WCSession.default.outstandingFileTransfers.count
+                    self.status = failed == 0 ? "Sent \(sent) — transcribing now." : "Sent \(sent). \(failed) going through your iPhone."
+                }
+            }
+        }
     }
 
     /// Re-sends every outbox file that has no upload task and no
@@ -164,6 +234,7 @@ final class WatchRecorder: NSObject, ObservableObject, WCSessionDelegate, URLSes
         req.setValue("audio/mp4", forHTTPHeaderField: "Content-Type")
         req.setValue(title.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "Watch%20memo", forHTTPHeaderField: "x-title")
         req.setValue("m4a", forHTTPHeaderField: "x-ext")
+        req.setValue("watch-" + file.lastPathComponent, forHTTPHeaderField: "x-upload-id")
         let task = uploads.uploadTask(with: req, fromFile: file)
         // Remember what to fall back with if the upload fails.
         task.taskDescription = [file.path, title, String(duration)].joined(separator: "\n")
@@ -184,7 +255,7 @@ final class WatchRecorder: NSObject, ObservableObject, WCSessionDelegate, URLSes
         let code = (task.response as? HTTPURLResponse)?.statusCode ?? 0
         if error == nil, (200..<300).contains(code) {
             try? FileManager.default.removeItem(at: file)
-            DispatchQueue.main.async { self.status = "Sent — transcribing on the server." }
+            DispatchQueue.main.async { self.status = "Sent — transcribing on the server."; self.countWaiting() }
         } else {
             // Fallback: hand it to the iPhone, which uploads it the same way.
             let meta: [String: Any] = ["title": parts[1], "duration": Double(parts[2]) ?? 0]

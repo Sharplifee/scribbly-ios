@@ -39,10 +39,21 @@ struct WatchRecordView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Record")
-                if rec.pendingTransfers > 0 {
-                    Text("\(rec.pendingTransfers) WAITING FOR IPHONE").font(Sinky.font(9, .medium, mono: true))
-                        .tracking(0.6).foregroundColor(Sinky.tan)
+                // Push everything still on the watch up right now.
+                Button { rec.sendAllNow() } label: {
+                    HStack(spacing: 6) {
+                        if rec.sendingNow { ProgressView().scaleEffect(0.7) }
+                        else { Image(systemName: rec.waiting > 0 ? "arrow.up.circle.fill" : "checkmark.circle") }
+                        Text(rec.waiting > 0 ? "Send now (\(rec.waiting))" : "All sent")
+                            .font(Sinky.font(13, .semibold))
+                    }
+                    .foregroundColor(rec.waiting > 0 ? .black : Sinky.dim)
+                    .frame(maxWidth: .infinity).frame(height: 34)
+                    .background(Capsule().fill(rec.waiting > 0 ? Sinky.ink : Color.white.opacity(0.10)))
                 }
+                .buttonStyle(.plain)
+                .disabled(rec.sendingNow)
+                .accessibilityLabel("Send all recordings now")
             }
             if !rec.status.isEmpty {
                 Text(rec.status).font(Sinky.font(11)).foregroundColor(Sinky.dim).multilineTextAlignment(.center)
@@ -51,6 +62,7 @@ struct WatchRecordView: View {
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.ignoresSafeArea())
+        .onAppear { rec.countWaiting() }
         .confirmationDialog("Discard this recording?", isPresented: $confirmDiscard, titleVisibility: .visible) {
             Button("Discard", role: .destructive) { rec.discard() }
             Button("Keep recording", role: .cancel) {}
