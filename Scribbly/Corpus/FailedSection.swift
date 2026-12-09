@@ -156,6 +156,8 @@ final class FailedModel: ObservableObject {
             all += page; offset += page.count
             if page.count < 1000 { break }
         }
+        // Videos you cancelled are your choice, not a failure — never offer them for retry.
+        all = all.filter { !($0.status == "skipped" && ($0.error ?? "").lowercased().hasPrefix("cancelled by user")) }
         let ids = Array(Set(all.compactMap { $0.collection_id }))
         var names: [String: String] = [:]
         for chunk in stride(from: 0, to: ids.count, by: 80).map({ Array(ids[$0..<min($0 + 80, ids.count)]) }) {
