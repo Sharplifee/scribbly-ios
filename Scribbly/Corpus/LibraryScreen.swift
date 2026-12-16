@@ -372,6 +372,9 @@ struct LibrarySection: View {
         .onReceive(NotificationCenter.default.publisher(for: .init("scribblyEntryDeleted"))) { _ in
             Task { await store.refreshAll() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .init("scribblyEntryRenamed"))) { _ in
+            Task { await store.refreshAll() }
+        }
     }
 
     // MARK: Controls

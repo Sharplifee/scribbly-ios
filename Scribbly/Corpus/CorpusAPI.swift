@@ -116,6 +116,18 @@ enum CorpusAPI {
         }
     }
 
+    /// Renames any entry (recording, video, link, note). The database copies the
+    /// new title into the corpus on its own. Throws if nothing was changed.
+    static func renameEntry(id: String, title: String) async throws {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { throw CorpusAPIError.message("A title can't be empty.") }
+        let url = restURL("scribbly_entries", [.init(name: "id", value: "eq.\(id)"), .init(name: "select", value: "id")])
+        let req = try restRequest(url, method: "PATCH", prefer: "return=representation", body: ["title": String(t.prefix(200))])
+        let data = try await send(req)
+        let rows = (try? JSONSerialization.jsonObject(with: data) as? [Any]) ?? []
+        if rows.isEmpty { throw CorpusAPIError.message("Couldn't rename — the entry may be gone. Pull to refresh.") }
+    }
+
     /// Moves every collection in a group under a new channel name.
     static func reassignCollections(ids: [String], to channel: String) async throws {
         guard !ids.isEmpty else { return }

@@ -21,6 +21,9 @@ struct EntryDetail: View {
     @State private var audio: EntryAudio?
     @State private var tab = 0   // 0 Summary · 1 Transcript
     @State private var showBots = false
+    @State private var renaming = false
+    @State private var titleDraft = ""
+    @State private var renameError: String?
 
     private func originalLink(_ e: Entry) -> URL? { e.sourceLink ?? mirrorSource }
     private func originalLabel(_ u: URL) -> String {
@@ -86,7 +89,9 @@ struct EntryDetail: View {
             // The entry's title and its details live IN the banner: creator,
             // title, then "Recording · Oct 27, 2:37 PM · 3m 50s · Sleepy Ridge, Orem".
             PageHeader(eyebrow: bannerEyebrow, title: bannerTitle, subtitle: bannerSubtitle,
-                       underNavBar: true, titleSize: 26)
+                       underNavBar: true, accessory: entry == nil ? nil : AnyView(renameButton),
+                       titleSize: 26)
+                .onTapGesture { startRename() }
             if let e = entry {
                 VStack(alignment: .leading, spacing: 16) {
                     header(e)
@@ -121,6 +126,7 @@ struct EntryDetail: View {
                     }
                     // Export · Delete stay at the bottom, small.
                     HStack(spacing: 8) {
+                        Button { startRename() } label: { smallTile("Rename", "pencil", P.ink) }
                         ShareLink(item: exportText(), preview: SharePreview(e.title)) { smallTile("Export", "arrow.down.doc", P.ink) }
                         Button { confirmDelete = true } label: {
                             if deleting { ProgressView().tint(P.danger).frame(maxWidth: .infinity, minHeight: 36) }
@@ -129,6 +135,9 @@ struct EntryDetail: View {
                         .disabled(deleting)
                     }
                     .padding(.top, 4)
+                    if let err = renameError {
+                        Text("Couldn't rename: \(err)").font(.geist(size: 12)).foregroundColor(P.danger)
+                    }
                     if let err = deleteError {
                         Text("Couldn't delete: \(err)").font(.geist(size: 12)).foregroundColor(P.danger)
                     }
@@ -178,6 +187,11 @@ struct EntryDetail: View {
                 }
             }
         }
+        .alert("Rename", isPresented: $renaming) {
+            TextField("Title", text: $titleDraft)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { saveTitle() }
+        } message: { Text("Give this entry your own title.") }
         .overlay { if loading && entry == nil { ProgressView().tint(P.accent) } }
         // The tab bar stays visible here (pages inset for it), so tapping the
         // current tab can always pop back to its root.
@@ -417,6 +431,37 @@ struct EntryDetail: View {
             .stroke(primary ? AnyShapeStyle(P.accent) : AnyShapeStyle(P.edge), lineWidth: primary ? 1.3 : 1))
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
+    /// Pencil in the banner's top row: renames this entry.
+    private var renameButton: some View {
+        Button { startRename() } label: {
+            Image(systemName: "pencil").font(.system(size: 15, weight: .semibold))
+                .foregroundColor(.white).frame(width: 32, height: 32).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Rename")
+    }
+
+    private func startRename() {
+        guard let e = entry else { return }
+        titleDraft = e.title
+        renameError = nil
+        renaming = true
+    }
+
+    private func saveTitle() {
+        let t = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, t != entry?.title else { return }
+        Task {
+            do {
+                try await CorpusAPI.renameEntry(id: entryID, title: t)
+                if let full = try? await CorpusAPI.entry(id: entryID) { entry = full }
+                NotificationCenter.default.post(name: .init("scribblyEntryRenamed"), object: entryID)
+            } catch {
+                renameError = error.localizedDescription
+            }
+        }
+    }
+
     private func smallTile(_ label: String, _ icon: String, _ tint: Color) -> some View {
         HStack(spacing: 6) {
             Image(systemName: icon).font(.system(size: 13, weight: .semibold))
