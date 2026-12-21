@@ -5,6 +5,10 @@ options:
     iOS: "16.0"
     watchOS: "10.0"
   createIntermediateGroups: true
+packages:
+  MaraudersMap:
+    url: https://github.com/Sharplifee/garage
+    branch: main
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -33,6 +37,7 @@ targets:
     dependencies:
       - target: ScribblyControls
       - target: ScribblyWatch
+      - package: MaraudersMap
     # Embeds the extension and the watch app automatically because of the dependencies.
 
   ScribblyControls:
@@ -70,6 +75,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - target: ScribblyWatchWidgets
+      - package: MaraudersMap
 
   ScribblyWatchWidgets:
     type: app-extension

@@ -1,4 +1,5 @@
 import SwiftUI
+import MaraudersMap
 
 /// Native iOS tab shell. Home · Library · RECORD · Groups · More(Collections · Query · Activity · Settings).
 /// The centre tab is not a page: tapping it starts a recording and the glass
@@ -118,7 +119,7 @@ struct LibraryScreen: View {
             .statusBand()
             .toolbar(.hidden, for: .tabBar)
             .navigationDestination(for: String.self) { id in
-                EntryDetail(entryID: id, preloaded: nil).chromeInset().statusBand().toolbar(.hidden, for: .navigationBar)
+                EntryDetail(entryID: id, preloaded: nil).chromeInset().mapScreen("Entry").statusBand().toolbar(.hidden, for: .navigationBar)
             }
             .navigationDestination(for: Route.self) { r in destination(r) }
             .navigationTitle(title(for: s))
@@ -176,13 +177,13 @@ struct LibraryScreen: View {
     @ViewBuilder private func destinationContent(_ r: Route) -> some View {
         switch r {
         case .entry(let id, let pre):
-            EntryDetail(entryID: id, preloaded: pre).chromeInset()
+            EntryDetail(entryID: id, preloaded: pre).chromeInset().mapScreen("Entry")
         case .collection(let c):
-            CollectionDetail(collection: c).chromeInset()
+            CollectionDetail(collection: c).chromeInset().mapScreen("Collection")
         case .group(let g):
-            GroupDetail(group: g, store: store).chromeInset()
+            GroupDetail(group: g, store: store).chromeInset().mapScreen("Group")
         case .person(let p):
-            PersonDetail(person: p).chromeInset()
+            PersonDetail(person: p).chromeInset().mapScreen("Person")
         case .hit(let h):
             HitDestination(hit: h).chromeInset()
         case .failed:
@@ -208,18 +209,18 @@ struct LibraryScreen: View {
 
     @ViewBuilder private func content(for s: Section) -> some View {
         switch s {
-        case .home:        IngestSection(store: store)
+        case .home:        IngestSection(store: store).mapScreen("Home")
         case .record:      IngestSection()   // never shown; the tab is an action
-        case .more:        MoreHost(store: store)
-        case .jobs:        JobsSection()
-        case .groups:      GroupsSection()
-        case .collections: CollectionsSection(store: store)
-        case .library:     LibrarySection(store: store)
-        case .query:       QuerySection()
-        case .settings:    SettingsSection()
-        case .watch:       WatchInfoSection()
-        case .notifications: NotificationsSection()
-        case .tellClaude:  TellClaudeSection()
+        case .more:        MoreHost(store: store).mapScreen("More")
+        case .jobs:        JobsSection().mapScreen("Jobs")
+        case .groups:      GroupsSection().mapScreen("People")
+        case .collections: CollectionsSection(store: store).mapScreen("Collections")
+        case .library:     LibrarySection(store: store).mapScreen("Library")
+        case .query:       QuerySection().mapScreen("Query")
+        case .settings:    SettingsSection().mapScreen("Settings")
+        case .watch:       WatchInfoSection().mapScreen("Watch")
+        case .notifications: NotificationsSection().mapScreen("Notifications")
+        case .tellClaude:  TellClaudeSection().mapScreen("Tell Claude")
         }
     }
 }

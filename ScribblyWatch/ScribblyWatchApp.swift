@@ -1,4 +1,5 @@
 import SwiftUI
+import MaraudersMap
 import WatchKit
 
 /// Finishes background URLSession wake-ups so uploads that complete while the
@@ -19,9 +20,11 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
 @main
 struct ScribblyWatchApp: App {
     @WKApplicationDelegateAdaptor(WatchAppDelegate.self) var appDelegate
+    init() { MaraudersMap.start(app: "scribbly-watch") }
     var body: some Scene {
         WindowGroup {
             WatchRecordView()
+                .mapScreen("Watch Record")
                 // Complications: scribbly-watch://record | stop | toggle | open
                 .onOpenURL { url in
                     let r = WatchRecorder.shared
