@@ -1,0 +1,14 @@
+name: runner probe
+on:
+  push:
+    branches: [ci-probe]
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, macos-14, macos-15, macos-26, macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - run: echo ok; uname -a; ls /Applications | grep -i xcode || true
