@@ -1,4 +1,5 @@
 import SwiftUI
+import MaraudersMap
 import AuthenticationServices
 import AVFoundation
 import UserNotifications
@@ -15,17 +16,17 @@ struct AuthGate<Content: View>: View {
     var body: some View {
         ZStack {
             content().id(auth.user?.id ?? "signed-out")
-            if forced == "signin" { SignInView() }
-            else if forced == "onboarding" { OnboardingView() }
+            if forced == "signin" { SignInView().mapScreen("Sign In") }
+            else if forced == "onboarding" { OnboardingView().mapScreen("Setup") }
             else if !qa {
                 switch auth.phase {
                 case .loading:
                     Color.black.ignoresSafeArea().overlay(Wordmark(size: 34))
                         .transition(.opacity)
                 case .signedOut:
-                    SignInView().transition(.opacity)
+                    SignInView().mapScreen("Sign In").transition(.opacity)
                 case .onboarding:
-                    OnboardingView().transition(.move(edge: .trailing).combined(with: .opacity))
+                    OnboardingView().mapScreen("Setup").transition(.move(edge: .trailing).combined(with: .opacity))
                 case .ready:
                     EmptyView()
                 }
